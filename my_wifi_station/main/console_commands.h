@@ -6,3 +6,7 @@
  * "router" also starts our own AP named ap_ssid / ap_password. */
 void register_console_commands(const char *default_ssid, const char *default_password,
                                const char *ap_ssid, const char *ap_password);
+
+/* Starts the "esp32>" prompt and registers the commands above. */
+void start_manual_console(const char *default_ssid, const char *default_password,
+                          const char *ap_ssid, const char *ap_password);

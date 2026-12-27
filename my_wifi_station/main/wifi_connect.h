@@ -15,6 +15,11 @@ bool wifi_connect_init(void);
  * Pass timeout_ms = 0 to wait forever. */
 bool wifi_connect(const char *ssid, const char *password, uint32_t timeout_ms);
 
+/* If the home WiFi is down, starts a new round of connection attempts using
+ * the SSID/password from the last wifi_connect(). Does nothing if connected.
+ * Returns straight away; call it regularly. */
+void wifi_reconnect_if_needed(void);
+
 /* Writes the current IP address as a string into buf (if connected).
  * Returns false and leaves buf untouched if not currently connected. */
 bool wifi_connect_get_ip(char *buf, size_t len);

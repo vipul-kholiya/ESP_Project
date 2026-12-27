@@ -136,3 +136,22 @@ void register_console_commands(const char *default_ssid, const char *default_pas
     };
     ESP_ERROR_CHECK(esp_console_cmd_register(&restart_cmd));
 }
+
+void start_manual_console(const char *default_ssid, const char *default_password,
+                          const char *ap_ssid, const char *ap_password)
+{
+    /* Interactive console on whichever port is the primary console in
+     * menuconfig (USB Serial/JTAG = the native USB port). */
+    esp_console_repl_t *repl = NULL;
+    esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
+    repl_config.prompt = "esp32>";
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    esp_console_dev_usb_serial_jtag_config_t jtag_config = ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_console_new_repl_usb_serial_jtag(&jtag_config, &repl_config, &repl));
+#else
+    esp_console_dev_uart_config_t uart_config = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_console_new_repl_uart(&uart_config, &repl_config, &repl));
+#endif
+    register_console_commands(default_ssid, default_password, ap_ssid, ap_password);
+    ESP_ERROR_CHECK(esp_console_start_repl(repl));
+}

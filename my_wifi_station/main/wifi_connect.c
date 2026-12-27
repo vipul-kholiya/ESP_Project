@@ -274,6 +274,18 @@ bool wifi_connect(const char *ssid, const char *password, uint32_t timeout_ms)
     return false;
 }
 
+void wifi_reconnect_if_needed(void)
+{
+    if (s_connected) {
+        return;
+    }
+    ESP_LOGW(TAG, "Home WiFi is down, trying to reconnect");
+    s_retry_count = 0;      /* give the event handler a fresh set of retries */
+    /* If an attempt is already running this just returns an error, which is
+     * fine - that attempt carries on. */
+    esp_wifi_connect();
+}
+
 bool wifi_connect_get_ip(char *buf, size_t len)
 {
     if (!s_connected) {
