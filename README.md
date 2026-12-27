@@ -35,6 +35,9 @@ At power-on the board:
 2. joins your home Wi-Fi, retrying until it succeeds, and
 3. shares the home internet connection with devices on the access point (NAT).
 
+If the home Wi-Fi drops later, the board reconnects by itself. It checks every
+10 seconds.
+
 It also logs download and upload speed every 2 seconds while a client is using
 data. Log output is on the board's native USB port (USB Serial/JTAG).
 
@@ -44,6 +47,58 @@ The project does not compile without `wifi_secrets.h`. In
 `my_wifi_station/main`, copy `wifi_secrets.example.h` to `wifi_secrets.h` and
 fill in your values. The access point password needs at least 8 characters.
 Git ignores `wifi_secrets.h`, so your passwords stay on your PC.
+
+### Pin diagram
+
+No wiring is needed. Wi-Fi uses the radio and antenna on the ESP32-S3 module, so
+a USB cable is enough.
+
+```
+                 +-----------------------+
+  Home Wi-Fi ~~~ | Antenna (built in)    | ~~~ Phone
+                 |                       |
+                 |       ESP32-S3        |
+                 |                       |
+  RESET button --| EN            GPIO19  |-- USB D-  (native USB port:
+  BOOT button  --| GPIO0         GPIO20  |-- USB D+   flashing and logs)
+                 |                       |
+                 | 5V / GND              |-- power from USB
+                 +-----------------------+
+```
+
+The BOOT button is only used to enter flashing mode. The code does not read it.
+
+### Startup flow
+
+```mermaid
+flowchart TD
+    A[Power on] --> B["init_nvs()<br/>prepare flash storage"]
+    B --> C["wifi_ap_start()<br/>start our own access point"]
+    C -->|failed| X[Log error and stop]
+    C -->|started| D["wifi_connect()<br/>join home Wi-Fi, wait up to 10 s"]
+    D --> E[Wait 10 s]
+    E --> F{Home Wi-Fi connected?}
+    F -->|yes| E
+    F -->|no| G["wifi_reconnect_if_needed()<br/>start new attempts"]
+    G --> E
+```
+
+Internet sharing turns on each time the board gets an IP address from the home
+router.
+
+### How a phone gets internet
+
+```mermaid
+flowchart LR
+    P["Phone<br/>192.168.4.x"] <--> AP["ESP32 access point<br/>192.168.4.1"]
+    AP <--> N["NAT"]
+    N <--> S["ESP32 as Wi-Fi client<br/>IP from home router"]
+    S <--> R["Home router"]
+    R <--> I["Internet"]
+```
+
+NAT (Network Address Translation) replaces the phone's address with the ESP32's
+own address, so the home router sees only one device.
 
 ### Optional console
 
