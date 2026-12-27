@@ -1,0 +1,8 @@
+# Flash map for a 16 MB board.
+# Two app areas, so a later update over Wi-Fi can write one while the other runs.
+# Name,     Type, SubType, Offset,   Size
+nvs,        data, nvs,     0x9000,   0x4000
+otadata,    data, ota,     0xd000,   0x2000
+phy_init,   data, phy,     0xf000,   0x1000
+ota_0,      app,  ota_0,   0x10000,  4M
+ota_1,      app,  ota_1,   0x410000, 4M

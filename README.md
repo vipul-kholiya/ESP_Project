@@ -69,6 +69,22 @@ a USB cable is enough.
 
 The BOOT button is only used to enter flashing mode. The code does not read it.
 
+### Flash map
+
+The project is set up for a board with **16 MB of flash** (ESP32-S3-N16R8). The
+map is in `my_wifi_station/partitions.csv`:
+
+| Area | Size | What it holds |
+|---|---|---|
+| `nvs` | 16 KB | Saved settings |
+| `otadata` | 8 KB | Remembers which app to start |
+| `phy_init` | 4 KB | Radio data |
+| `ota_0` | 4 MB | The app |
+| `ota_1` | 4 MB | Second app area, reserved for updates over Wi-Fi (not written yet) |
+
+For a board with less flash, change the flash size in `idf.py menuconfig` and
+make the two app areas smaller.
+
 ### Startup flow
 
 ```mermaid
