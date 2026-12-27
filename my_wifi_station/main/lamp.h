@@ -3,7 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Sets up the onboard RGB LED, switched off. Call once at power-on. */
+/* Sets up the onboard RGB LED and restores its last saved state. Call once at
+ * power-on, after nvs_flash_init(). */
 void lamp_init(void);
 
 /* Switches the lamp on or off. Returns false if the LED could not be set. */

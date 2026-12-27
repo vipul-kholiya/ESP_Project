@@ -1,5 +1,6 @@
 /*
  * lamp - the onboard RGB LED: on/off, brightness and colour.
+ * The settings are saved in flash (NVS), so they survive a restart.
  *
  * It is a "smart" LED (WS2812): the colour is sent to it as data over one
  * pin, so gpio_set_level() is not enough. The led_strip library does that.
@@ -10,16 +11,20 @@
 #include "lamp.h"
 #include "esp_log.h"
 #include "led_strip.h"
+#include "nvs.h"
 
 /* GPIO48 on most ESP32-S3 boards. Some use GPIO38 - change it if the LED
  * does not light up. */
 #define LAMP_GPIO        48
 
-/* Brightness at power-on, in percent. Low, because this LED is very bright. */
+/* Brightness before anything is saved, in percent. Low, because this LED is very bright. */
 #define LAMP_DEFAULT_BRIGHTNESS  10
 
-/* Colour at power-on, as 0xRRGGBB (red, green, blue). White. */
+/* Colour before anything is saved, as 0xRRGGBB (red, green, blue). White. */
 #define LAMP_DEFAULT_COLOR  0xFFFFFF
+
+/* Name of our own section inside NVS. */
+#define NVS_NAMESPACE  "lamp"
 
 static const char *TAG = "lamp";
 
@@ -27,6 +32,54 @@ static led_strip_handle_t s_led = NULL;
 static volatile bool s_on = false;
 static volatile int s_brightness = LAMP_DEFAULT_BRIGHTNESS;     /* 0-100 % */
 static volatile uint32_t s_color = LAMP_DEFAULT_COLOR;         /* 0xRRGGBB */
+
+static bool lamp_update(bool on, int brightness, uint32_t color);
+
+/* Saves the current settings. NVS skips values that have not changed, so
+ * this does not wear out the flash. */
+static void save_settings(void)
+{
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs);
+    if (err == ESP_OK) {
+        err = nvs_set_u8(nvs, "on", s_on);
+        if (err == ESP_OK) {
+            err = nvs_set_u8(nvs, "brightness", s_brightness);
+        }
+        if (err == ESP_OK) {
+            err = nvs_set_u32(nvs, "color", s_color);
+        }
+        if (err == ESP_OK) {
+            err = nvs_commit(nvs);
+        }
+        nvs_close(nvs);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Could not save the settings: %s", esp_err_to_name(err));
+    }
+}
+
+/* Loads the saved settings and applies them. Anything that was never saved
+ * keeps its default: off, LAMP_DEFAULT_BRIGHTNESS, LAMP_DEFAULT_COLOR. */
+static void restore_settings(void)
+{
+    uint8_t on = 0;
+    uint8_t brightness = LAMP_DEFAULT_BRIGHTNESS;
+    uint32_t color = LAMP_DEFAULT_COLOR;
+
+    nvs_handle_t nvs;
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
+        /* If a value is missing, nvs_get leaves our default untouched. */
+        nvs_get_u8(nvs, "on", &on);
+        nvs_get_u8(nvs, "brightness", &brightness);
+        nvs_get_u32(nvs, "color", &color);
+        nvs_close(nvs);
+    }
+    if (brightness > 100) {
+        brightness = LAMP_DEFAULT_BRIGHTNESS;
+    }
+    lamp_update(on != 0, brightness, color & 0xFFFFFF);
+}
 
 void lamp_init(void)
 {
@@ -44,10 +97,10 @@ void lamp_init(void)
         s_led = NULL;
         return;
     }
-    lamp_set(false);
+    restore_settings();
 }
 
-/* Sends the wanted state to the LED. */
+/* Sends the wanted state to the LED and saves it. */
 static bool lamp_update(bool on, int brightness, uint32_t color)
 {
     if (s_led == NULL) {
@@ -74,6 +127,7 @@ static bool lamp_update(bool on, int brightness, uint32_t color)
     s_color = color;
     ESP_LOGI(TAG, "Lamp %s, brightness %d%%, colour #%06lX",
              on ? "ON" : "OFF", brightness, (unsigned long)color);
+    save_settings();
     return true;
 }
 

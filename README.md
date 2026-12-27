@@ -90,7 +90,7 @@ make the two app areas smaller.
 ```mermaid
 flowchart TD
     A[Power on] --> B["init_nvs()<br/>prepare flash storage"]
-    B --> L["lamp_init()<br/>set up the LED, switched off"]
+    B --> L["lamp_init()<br/>set up the LED, restore its last state"]
     L --> C["wifi_ap_start()<br/>start our own access point"]
     C -->|failed| X[Log error and stop]
     C -->|started| D["wifi_connect()<br/>join home Wi-Fi, wait up to 10 s"]
@@ -152,7 +152,8 @@ Dashboard widgets control the RGB LED by sending RPC commands to the device:
 | `setBrightness` | Number from 0 to 100 | Knob or slider |
 | `setColor` | Text such as `#FF0000` | One button per colour |
 
-Brightness and colour changes only show while the LED is on. After a restart the
+Brightness and colour changes only show while the LED is on. The board saves all
+three settings in flash and restores them after a restart. The first time, the
 LED is off, white and at 10% brightness.
 
 The LED is on GPIO48. If yours does not light up, check your board's LED pin and
