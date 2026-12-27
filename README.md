@@ -5,7 +5,7 @@ Small projects I am building while learning ESP32-S3 development with
 
 | Project | What it does | Status |
 |---|---|---|
-| [my_wifi_station](my_wifi_station) | Turns the board into a small Wi-Fi router | Working project |
+| [my_wifi_station](my_wifi_station) | Turns the board into a small Wi-Fi router and sends its readings to ThingsBoard | Working project |
 | [iiot_edge_gateway](iiot_edge_gateway) | Drives UART and GPIO through hardware registers | Early demo, no gateway features yet |
 | [my_new_project_GPIO](my_new_project_GPIO) | Empty starter project | Not started |
 
@@ -76,11 +76,13 @@ flowchart TD
     B --> C["wifi_ap_start()<br/>start our own access point"]
     C -->|failed| X[Log error and stop]
     C -->|started| D["wifi_connect()<br/>join home Wi-Fi, wait up to 10 s"]
-    D --> E[Wait 10 s]
+    D --> T["thingsboard_start()<br/>connect in the background"]
+    T --> E[Wait 10 s]
     E --> F{Home Wi-Fi connected?}
-    F -->|yes| E
     F -->|no| G["wifi_reconnect_if_needed()<br/>start new attempts"]
-    G --> E
+    F -->|yes| H["thingsboard_send_telemetry()<br/>send readings if ThingsBoard is connected"]
+    G --> H
+    H --> E
 ```
 
 Internet sharing turns on each time the board gets an IP address from the home
@@ -99,6 +101,27 @@ flowchart LR
 
 NAT (Network Address Translation) replaces the phone's address with the ESP32's
 own address, so the home router sees only one device.
+
+### ThingsBoard
+
+The board sends its readings to [ThingsBoard Cloud](https://thingsboard.cloud)
+every 10 seconds over encrypted MQTT (port 8883).
+
+1. Create a device in ThingsBoard and click **Copy access token**.
+2. Paste the token into `TB_ACCESS_TOKEN` in `wifi_secrets.h`, then build and
+   flash. Leave it empty to run without ThingsBoard.
+3. Open the device's **Latest telemetry** tab to see the readings.
+
+| Key | Meaning |
+|---|---|
+| `chip_temp` | Temperature inside the chip in °C (not the room) |
+| `wifi_rssi` | Home Wi-Fi signal strength in dBm |
+| `ap_clients` | Devices connected to the access point |
+| `download_kbps`, `upload_kbps` | Router speed in kbit/s |
+| `uptime_s` | Seconds since power-on |
+| `free_heap` | Free memory in bytes |
+
+The first build downloads Espressif's MQTT component, so it needs internet.
 
 ### Optional console
 

@@ -35,3 +35,6 @@ int wifi_ap_client_count(void);
 /* Router speed log: while a client is connected and data is flowing,
  * download/upload speed is printed every 2 s. On by default. */
 void wifi_speed_print_enable(bool on);
+
+/* Latest measured router speed in kbit/s (average over the last 2 s). */
+void wifi_get_router_speed(uint32_t *down_kbps, uint32_t *up_kbps);

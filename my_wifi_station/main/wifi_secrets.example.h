@@ -8,3 +8,8 @@
 /* ====== OUR OWN ACCESS POINT (for the phone) ====== */
 #define AP_SSID        "ESP32_Router"
 #define AP_PASSWORD    "choose-a-password"      /* at least 8 characters */
+
+/* ====== THINGSBOARD ======
+ * Device page -> "Copy access token", then paste it between the quotes.
+ * Leave it empty to run without ThingsBoard. */
+#define TB_ACCESS_TOKEN  ""

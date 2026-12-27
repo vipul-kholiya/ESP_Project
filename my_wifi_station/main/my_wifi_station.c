@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "wifi_connect.h"
 #include "console_commands.h"
+#include "thingsboard.h"
 
 /* WiFi names and passwords live in wifi_secrets.h, which git ignores.
  * New copy of the project? Copy wifi_secrets.example.h to wifi_secrets.h
@@ -25,8 +26,8 @@
  * Change to 1 to get the "esp32>" prompt back. */
 #define ENABLE_MANUAL_CONSOLE  0
 
-/* How often to check the home WiFi, and reconnect if it is down. */
-#define STA_RETRY_DELAY_MS     10000
+/* How often to check the home WiFi and send readings to ThingsBoard. */
+#define UPDATE_PERIOD_MS       10000
 
 static const char *TAG = "app_main";
 
@@ -62,10 +63,14 @@ void app_main(void)
         ESP_LOGI(TAG, "Router ready: connect your phone to '%s'", AP_SSID);
     }
 
-    /* Step 3: check the connection forever. If the home WiFi was not
-     * reachable, or drops later, try to join it again. */
+    /* Step 3: connect to ThingsBoard Cloud (runs in the background). */
+    thingsboard_start(TB_ACCESS_TOKEN);
+
+    /* Step 4: repeat forever. Rejoin the home WiFi if it was not reachable
+     * or dropped, and send our readings to ThingsBoard. */
     while (true) {
-        vTaskDelay(pdMS_TO_TICKS(STA_RETRY_DELAY_MS));
+        vTaskDelay(pdMS_TO_TICKS(UPDATE_PERIOD_MS));
         wifi_reconnect_if_needed();
+        thingsboard_send_telemetry();
     }
 }

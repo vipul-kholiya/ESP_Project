@@ -59,6 +59,8 @@ static volatile uint32_t s_ap_rx_bytes = 0;   /* phone -> ESP = phone's upload  
 static netif_linkoutput_fn s_orig_linkoutput = NULL;
 static netif_input_fn      s_orig_input      = NULL;
 static bool s_speed_print = true;
+static volatile uint32_t s_down_kbps = 0;     /* latest result, for wifi_get_router_speed() */
+static volatile uint32_t s_up_kbps = 0;
 
 static err_t counting_linkoutput(struct netif *netif, struct pbuf *p)
 {
@@ -105,6 +107,8 @@ static void speed_task(void *arg)
         uint32_t up_kbps   = (rx - last_rx) * 8 / SPEED_PERIOD_MS;
         last_tx = tx;
         last_rx = rx;
+        s_down_kbps = down_kbps;
+        s_up_kbps = up_kbps;
 
         int clients = wifi_ap_client_count();
         if (s_speed_print && clients > 0 && (down_kbps > 0 || up_kbps > 0)) {
@@ -114,6 +118,12 @@ static void speed_task(void *arg)
                      clients, clients == 1 ? "" : "s");
         }
     }
+}
+
+void wifi_get_router_speed(uint32_t *down_kbps, uint32_t *up_kbps)
+{
+    *down_kbps = s_down_kbps;
+    *up_kbps = s_up_kbps;
 }
 
 void wifi_speed_print_enable(bool on)
@@ -157,6 +167,9 @@ static void event_handler(void *arg, esp_event_base_t event_base,
      * give "sta is connecting, return error". */
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         s_connected = false;
+        /* The reason numbers are listed in wifi_err_reason_t (ESP-IDF). */
+        wifi_event_sta_disconnected_t *event = (wifi_event_sta_disconnected_t *)event_data;
+        ESP_LOGW(TAG, "Disconnected from home WiFi, reason %d", event->reason);
         if (s_retry_count < MAX_RETRY) {
             s_retry_count++;
             ESP_LOGI(TAG, "Retrying to connect (%d/%d)", s_retry_count, MAX_RETRY);
@@ -247,7 +260,10 @@ bool wifi_connect(const char *ssid, const char *password, uint32_t timeout_ms)
     wifi_config_t wifi_config = { 0 };
     strncpy((char *)wifi_config.sta.ssid, ssid, sizeof(wifi_config.sta.ssid) - 1);
     strncpy((char *)wifi_config.sta.password, password, sizeof(wifi_config.sta.password) - 1);
-    wifi_config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    wifi_config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;   /* WPA2 or better */
+    /* WPA3 has two ways to turn the password into a key. Allow both, because
+     * some WPA3 networks accept only the newer one. */
+    wifi_config.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
 
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
 
