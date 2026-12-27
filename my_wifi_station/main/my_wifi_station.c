@@ -15,6 +15,7 @@
 #include "wifi_connect.h"
 #include "console_commands.h"
 #include "thingsboard.h"
+#include "lamp.h"
 
 /* WiFi names and passwords live in wifi_secrets.h, which git ignores.
  * New copy of the project? Copy wifi_secrets.example.h to wifi_secrets.h
@@ -45,6 +46,7 @@ static void init_nvs(void)
 void app_main(void)
 {
     init_nvs();
+    lamp_init();
 
 #if ENABLE_MANUAL_CONSOLE
     start_manual_console(WIFI_SSID, WIFI_PASSWORD, AP_SSID, AP_PASSWORD);

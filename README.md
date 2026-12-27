@@ -5,7 +5,7 @@ Small projects I am building while learning ESP32-S3 development with
 
 | Project | What it does | Status |
 |---|---|---|
-| [my_wifi_station](my_wifi_station) | Turns the board into a small Wi-Fi router and sends its readings to ThingsBoard | Working project |
+| [my_wifi_station](my_wifi_station) | Turns the board into a small Wi-Fi router and sends its readings to ThingsBoard, which can also control the onboard LED | Working project |
 | [iiot_edge_gateway](iiot_edge_gateway) | Drives UART and GPIO through hardware registers | Early demo, no gateway features yet |
 | [my_new_project_GPIO](my_new_project_GPIO) | Empty starter project | Not started |
 
@@ -61,6 +61,7 @@ a USB cable is enough.
                  |                       |
   RESET button --| EN            GPIO19  |-- USB D-  (native USB port:
   BOOT button  --| GPIO0         GPIO20  |-- USB D+   flashing and logs)
+                 |               GPIO48  |-- onboard RGB LED
                  |                       |
                  | 5V / GND              |-- power from USB
                  +-----------------------+
@@ -73,7 +74,8 @@ The BOOT button is only used to enter flashing mode. The code does not read it.
 ```mermaid
 flowchart TD
     A[Power on] --> B["init_nvs()<br/>prepare flash storage"]
-    B --> C["wifi_ap_start()<br/>start our own access point"]
+    B --> L["lamp_init()<br/>set up the LED, switched off"]
+    L --> C["wifi_ap_start()<br/>start our own access point"]
     C -->|failed| X[Log error and stop]
     C -->|started| D["wifi_connect()<br/>join home Wi-Fi, wait up to 10 s"]
     D --> T["thingsboard_start()<br/>connect in the background"]
@@ -120,8 +122,28 @@ every 10 seconds over encrypted MQTT (port 8883).
 | `download_kbps`, `upload_kbps` | Router speed in kbit/s |
 | `uptime_s` | Seconds since power-on |
 | `free_heap` | Free memory in bytes |
+| `lamp_state` | `true` when the LED is on |
+| `lamp_brightness` | LED brightness in percent |
+| `lamp_color` | LED colour as `#RRGGBB` |
 
-The first build downloads Espressif's MQTT component, so it needs internet.
+#### Control the onboard LED
+
+Dashboard widgets control the RGB LED by sending RPC commands to the device:
+
+| Method | Params | Example widget |
+|---|---|---|
+| `setState` | `true` or `false` | Switch |
+| `setBrightness` | Number from 0 to 100 | Knob or slider |
+| `setColor` | Text such as `#FF0000` | One button per colour |
+
+Brightness and colour changes only show while the LED is on. After a restart the
+LED is off, white and at 10% brightness.
+
+The LED is on GPIO48. If yours does not light up, check your board's LED pin and
+change `LAMP_GPIO` in `lamp.c`.
+
+The first build downloads the MQTT, JSON and LED components, so it needs
+internet.
 
 ### Optional console
 
