@@ -1,0 +1,11 @@
+# ESP-IDF build output
+build/
+managed_components/
+sdkconfig.old
+
+# Passwords - never commit
+wifi_secrets.h
+
+# Settings for this PC only
+.vscode/
+eim_config.toml
