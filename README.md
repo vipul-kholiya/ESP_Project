@@ -9,6 +9,8 @@ Small projects I am building while learning ESP32-S3 development with
 | [iiot_edge_gateway](iiot_edge_gateway) | Drives UART and GPIO through hardware registers | Early demo, no gateway features yet |
 | [my_new_project_GPIO](my_new_project_GPIO) | Empty starter project | Not started |
 
+My step-by-step plan for learning edge computing is in [LEARNING.md](LEARNING.md).
+
 ## Requirements
 
 - An ESP32-S3 development board
@@ -91,7 +93,8 @@ make the two app areas smaller.
 flowchart TD
     A[Power on] --> B["init_nvs()<br/>prepare flash storage"]
     B --> L["lamp_init()<br/>set up the LED, restore its last state"]
-    L --> C["wifi_ap_start()<br/>start our own access point"]
+    L --> R["edge_rule_start()<br/>check the temperature every second"]
+    R --> C["wifi_ap_start()<br/>start our own access point"]
     C -->|failed| X[Log error and stop]
     C -->|started| D["wifi_connect()<br/>join home Wi-Fi, wait up to 10 s"]
     D --> T["thingsboard_start()<br/>connect in the background"]
@@ -141,6 +144,8 @@ every 10 seconds over encrypted MQTT (port 8883).
 | `lamp_state` | `true` when the LED is on |
 | `lamp_brightness` | LED brightness in percent |
 | `lamp_color` | LED colour as `#RRGGBB` |
+| `temp_limit` | Limit of the local temperature rule in °C |
+| `overheat` | `true` while the chip is above the limit |
 
 #### Control the onboard LED
 
@@ -151,6 +156,7 @@ Dashboard widgets control the RGB LED by sending RPC commands to the device:
 | `setState` | `true` or `false` | Switch |
 | `setBrightness` | Number from 0 to 100 | Knob or slider |
 | `setColor` | Text such as `#FF0000` | One button per colour |
+| `setTempLimit` | Number from 20 to 80 | Knob (see the local rule below) |
 
 Brightness and colour changes only show while the LED is on. The board saves all
 three settings in flash and restores them after a restart. The first time, the
@@ -161,6 +167,20 @@ change `LAMP_GPIO` in `lamp.c`.
 
 The first build downloads the MQTT, JSON and LED components, so it needs
 internet.
+
+### Local temperature rule
+
+The board checks its chip temperature every second and decides by itself, without
+the cloud:
+
+- at or above the limit: the LED turns red
+- 2 °C or more below the limit: the LED returns to the chosen colour
+
+The limit is 65 °C until you change it with `setTempLimit`, and it is saved in
+flash. The rule runs in its own task, which starts before the Wi-Fi. The code is
+in `edge_rule.c`.
+
+This is a learning example. Do not use it to protect a real machine.
 
 ### Optional console
 

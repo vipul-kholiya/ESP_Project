@@ -15,7 +15,7 @@
 #include "thingsboard.h"
 
 #include "cJSON.h"
-#include "driver/temperature_sensor.h"
+#include "edge_rule.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -33,23 +33,24 @@
 static const char *TAG = "thingsboard";
 
 static esp_mqtt_client_handle_t s_client = NULL;
-static temperature_sensor_handle_t s_temp_sensor = NULL;
 static volatile bool s_connected = false;
 
-/* Tells ThingsBoard the real state of the lamp. */
-static void send_lamp_state(void)
+/* Tells ThingsBoard the current settings, so the dashboard shows the truth. */
+static void send_settings(void)
 {
-    char json[96];
+    char json[128];
     snprintf(json, sizeof(json),
-             "{\"lamp_state\":%s,\"lamp_brightness\":%d,\"lamp_color\":\"#%06lX\"}",
+             "{\"lamp_state\":%s,\"lamp_brightness\":%d,\"lamp_color\":\"#%06lX\","
+             "\"temp_limit\":%d}",
              lamp_is_on() ? "true" : "false", lamp_get_brightness(),
-             (unsigned long)lamp_get_color());
+             (unsigned long)lamp_get_color(), edge_rule_get_limit());
     esp_mqtt_client_publish(s_client, TB_TELEMETRY_TOPIC, json, 0, 1, 0);
 }
 
 /* Handles a command: {"method":"setState","params":true}
  *                or {"method":"setBrightness","params":50}
- *                or {"method":"setColor","params":"#FF0000"} */
+ *                or {"method":"setColor","params":"#FF0000"}
+ *                or {"method":"setTempLimit","params":60} */
 static void handle_command(esp_mqtt_event_handle_t event)
 {
     const int prefix_len = strlen(TB_REQUEST_TOPIC);
@@ -74,6 +75,9 @@ static void handle_command(esp_mqtt_event_handle_t event)
     } else if (cJSON_IsString(method) && strcmp(method->valuestring, "setColor") == 0 &&
                cJSON_IsString(params)) {
         ok = lamp_set_color(params->valuestring);
+    } else if (cJSON_IsString(method) && strcmp(method->valuestring, "setTempLimit") == 0 &&
+               cJSON_IsNumber(params)) {
+        ok = edge_rule_set_limit(params->valueint);
     } else {
         ESP_LOGW(TAG, "Unknown command, ignored");
     }
@@ -84,7 +88,7 @@ static void handle_command(esp_mqtt_event_handle_t event)
     snprintf(topic, sizeof(topic), TB_RESPONSE_TOPIC "%.*s",
              event->topic_len - prefix_len, event->topic + prefix_len);
     esp_mqtt_client_publish(s_client, topic, ok ? "{\"success\":true}" : "{\"success\":false}", 0, 1, 0);
-    send_lamp_state();
+    send_settings();
 }
 
 static void mqtt_event_handler(void *arg, esp_event_base_t base,
@@ -97,7 +101,7 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
         ESP_LOGI(TAG, "Connected to ThingsBoard");
         /* Subscribe on every connect: the server forgets us when we drop. */
         esp_mqtt_client_subscribe(s_client, TB_REQUEST_TOPIC "+", 1);
-        send_lamp_state();
+        send_settings();
     } else if (event_id == MQTT_EVENT_DATA) {
         handle_command(event);
     } else if (event_id == MQTT_EVENT_DISCONNECTED) {
@@ -109,25 +113,12 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
     }
 }
 
-/* The sensor inside the chip: it shows chip temperature, not room temperature. */
-static void start_temperature_sensor(void)
-{
-    temperature_sensor_config_t config = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
-    if (temperature_sensor_install(&config, &s_temp_sensor) != ESP_OK) {
-        s_temp_sensor = NULL;
-        return;
-    }
-    ESP_ERROR_CHECK(temperature_sensor_enable(s_temp_sensor));
-}
-
 void thingsboard_start(const char *access_token)
 {
     if (access_token[0] == '\0') {
         ESP_LOGW(TAG, "TB_ACCESS_TOKEN is empty - ThingsBoard is off");
         return;
     }
-
-    start_temperature_sensor();
 
     esp_mqtt_client_config_t config = {
         .broker.address.uri = TB_SERVER_URI,
@@ -153,17 +144,19 @@ void thingsboard_send_telemetry(void)
     uint32_t down_kbps, up_kbps;
     wifi_get_router_speed(&down_kbps, &up_kbps);
 
-    char json[320];
+    char json[384];
     int len = snprintf(json, sizeof(json),
                        "{\"uptime_s\":%lu,\"free_heap\":%lu,\"ap_clients\":%d,"
                        "\"download_kbps\":%lu,\"upload_kbps\":%lu,\"lamp_state\":%s,"
-                       "\"lamp_brightness\":%d,\"lamp_color\":\"#%06lX\"",
+                       "\"lamp_brightness\":%d,\"lamp_color\":\"#%06lX\","
+                       "\"temp_limit\":%d,\"overheat\":%s",
                        (unsigned long)(esp_timer_get_time() / 1000000),
                        (unsigned long)esp_get_free_heap_size(),
                        wifi_ap_client_count(),
                        (unsigned long)down_kbps, (unsigned long)up_kbps,
                        lamp_is_on() ? "true" : "false", lamp_get_brightness(),
-                       (unsigned long)lamp_get_color());
+                       (unsigned long)lamp_get_color(),
+                       edge_rule_get_limit(), edge_rule_is_overheating() ? "true" : "false");
 
     /* Only send these two when the reading worked. */
     wifi_ap_record_t home_wifi;
@@ -171,7 +164,7 @@ void thingsboard_send_telemetry(void)
         len += snprintf(json + len, sizeof(json) - len, ",\"wifi_rssi\":%d", home_wifi.rssi);
     }
     float chip_temp;
-    if (s_temp_sensor != NULL && temperature_sensor_get_celsius(s_temp_sensor, &chip_temp) == ESP_OK) {
+    if (edge_rule_get_temperature(&chip_temp)) {
         len += snprintf(json + len, sizeof(json) - len, ",\"chip_temp\":%.1f", chip_temp);
     }
     snprintf(json + len, sizeof(json) - len, "}");

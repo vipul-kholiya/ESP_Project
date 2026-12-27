@@ -25,5 +25,9 @@ bool lamp_set_color(const char *hex);
 /* Current colour as 0xRRGGBB. */
 uint32_t lamp_get_color(void);
 
+/* While the warning is on, the LED is red whatever the user has chosen. The
+ * user's settings can still change and are shown again when it ends. */
+void lamp_set_warning(bool on);
+
 /* True if the lamp is on. */
 bool lamp_is_on(void);

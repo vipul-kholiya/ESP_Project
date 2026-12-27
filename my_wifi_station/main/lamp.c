@@ -10,6 +10,8 @@
 #include <stdlib.h>
 #include "lamp.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "led_strip.h"
 #include "nvs.h"
 
@@ -23,12 +25,22 @@
 /* Colour before anything is saved, as 0xRRGGBB (red, green, blue). White. */
 #define LAMP_DEFAULT_COLOR  0xFFFFFF
 
+/* What the LED shows during a warning, whatever the user has chosen. */
+#define WARNING_COLOR       0xFF0000
+#define WARNING_BRIGHTNESS  30
+
 /* Name of our own section inside NVS. */
 #define NVS_NAMESPACE  "lamp"
 
 static const char *TAG = "lamp";
 
 static led_strip_handle_t s_led = NULL;
+
+/* Two tasks use the lamp (ThingsBoard commands and the edge rule). The lock
+ * makes sure only one of them talks to the LED at a time. */
+static SemaphoreHandle_t s_lock = NULL;
+
+static bool s_warning = false;
 static volatile bool s_on = false;
 static volatile int s_brightness = LAMP_DEFAULT_BRIGHTNESS;     /* 0-100 % */
 static volatile uint32_t s_color = LAMP_DEFAULT_COLOR;         /* 0xRRGGBB */
@@ -83,6 +95,12 @@ static void restore_settings(void)
 
 void lamp_init(void)
 {
+    s_lock = xSemaphoreCreateMutex();
+    if (s_lock == NULL) {
+        ESP_LOGE(TAG, "Out of memory, the lamp is off");
+        return;
+    }
+
     led_strip_config_t strip_config = {
         .strip_gpio_num = LAMP_GPIO,
         .max_leds = 1,
@@ -100,13 +118,9 @@ void lamp_init(void)
     restore_settings();
 }
 
-/* Sends the wanted state to the LED and saves it. */
-static bool lamp_update(bool on, int brightness, uint32_t color)
+/* Sends one colour to the LED. */
+static bool show(bool on, int brightness, uint32_t color)
 {
-    if (s_led == NULL) {
-        return false;
-    }
-
     /* Split 0xRRGGBB into its three parts (0-255 each), then dim each one. */
     uint32_t percent = on ? brightness : 0;
     uint32_t red   = ((color >> 16) & 0xFF) * percent / 100;
@@ -121,6 +135,16 @@ static bool lamp_update(bool on, int brightness, uint32_t color)
         ESP_LOGE(TAG, "Could not set the LED: %s", esp_err_to_name(err));
         return false;
     }
+    return true;
+}
+
+/* Shows the wanted state and saves it. Call only while holding the lock. */
+static bool lamp_update(bool on, int brightness, uint32_t color)
+{
+    /* During a warning the LED stays red, but we still remember the change. */
+    if (!s_warning && !show(on, brightness, color)) {
+        return false;
+    }
 
     s_on = on;
     s_brightness = brightness;
@@ -133,7 +157,13 @@ static bool lamp_update(bool on, int brightness, uint32_t color)
 
 bool lamp_set(bool on)
 {
-    return lamp_update(on, s_brightness, s_color);
+    if (s_led == NULL) {
+        return false;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool ok = lamp_update(on, s_brightness, s_color);
+    xSemaphoreGive(s_lock);
+    return ok;
 }
 
 bool lamp_set_brightness(int percent)
@@ -142,7 +172,13 @@ bool lamp_set_brightness(int percent)
         ESP_LOGW(TAG, "Brightness must be 0-100, got %d", percent);
         return false;
     }
-    return lamp_update(s_on, percent, s_color);
+    if (s_led == NULL) {
+        return false;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool ok = lamp_update(s_on, percent, s_color);
+    xSemaphoreGive(s_lock);
+    return ok;
 }
 
 bool lamp_set_color(const char *hex)
@@ -159,7 +195,28 @@ bool lamp_set_color(const char *hex)
         ESP_LOGW(TAG, "Colour must look like #FF0000");
         return false;
     }
-    return lamp_update(s_on, s_brightness, strtoul(hex, NULL, 16));
+    if (s_led == NULL) {
+        return false;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool ok = lamp_update(s_on, s_brightness, strtoul(hex, NULL, 16));
+    xSemaphoreGive(s_lock);
+    return ok;
+}
+
+void lamp_set_warning(bool on)
+{
+    if (s_led == NULL) {
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_warning = on;
+    if (on) {
+        show(true, WARNING_BRIGHTNESS, WARNING_COLOR);
+    } else {
+        show(s_on, s_brightness, s_color);      /* back to the user's settings */
+    }
+    xSemaphoreGive(s_lock);
 }
 
 uint32_t lamp_get_color(void)
